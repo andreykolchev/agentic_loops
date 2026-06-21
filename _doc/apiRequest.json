@@ -1,0 +1,51 @@
+{
+  "max_tokens": 2048,
+  "messages": [
+    {
+      "content": "What's the weather in Tokyo, and also what's (45 + 15) / 4?",
+      "role": "user",
+      "valid": true
+    }
+  ],
+  "model": "claude-haiku-4-5",
+  "system": "You are a helpful assistant. Use the available tools whenever they would help answer the user's question accurately. After you have the information you need, give a clear, direct final answer.",
+  "tools": [
+    {
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "City name, e.g. 'Wrocław' or 'Tokyo'"
+          }
+        },
+        "required": [
+          "city"
+        ],
+        "valid": true
+      },
+      "name": "get_weather",
+      "description": "Get the current weather for a given city. Returns temperature in Celsius and a short condition summary.",
+      "valid": true
+    },
+    {
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string",
+            "description": "Arithmetic expression, e.g. '(12 + 8) / 4'"
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "valid": true
+      },
+      "name": "calculate",
+      "description": "Evaluate a basic arithmetic expression (+, -, *, /, parentheses) and return the numeric result.",
+      "valid": true
+    }
+  ],
+  "valid": true
+}
