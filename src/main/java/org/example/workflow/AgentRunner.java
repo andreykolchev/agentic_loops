@@ -1,4 +1,4 @@
-package org.example.agent;
+package org.example.workflow;
 
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.models.messages.*;
@@ -50,6 +50,7 @@ public final class AgentRunner {
     private final Model model;
     private final String systemPrompt;
     private final Map<String, AgentTool> toolRegistry = new HashMap<>();
+    private ToolInterceptor interceptor;
 
     public AgentRunner(AnthropicClient client, Model model, String systemPrompt) {
         this.client = client;
@@ -59,6 +60,16 @@ public final class AgentRunner {
 
     public AgentRunner registerTool(AgentTool tool) {
         toolRegistry.put(tool.toolDefinition().name(), tool);
+        return this;
+    }
+
+    /**
+     * Installs an optional pre/post tool-call interceptor. The workflow
+     * layer uses this to enforce ordering constraints (e.g. block a
+     * financial op until identity verification has actually run).
+     */
+    public AgentRunner setToolInterceptor(ToolInterceptor interceptor) {
+        this.interceptor = interceptor;
         return this;
     }
 
@@ -165,20 +176,35 @@ public final class AgentRunner {
 
         String resultContent;
         boolean isError = false;
+        //toolUse._input() returns the raw JsonValue exactly as sent by Claude;
+        JsonNode input = MAPPER.valueToTree(toolUse._input());
+
+        java.util.Optional<String> blockReason = (tool != null && interceptor != null)
+                ? interceptor.beforeToolCall(toolUse.name(), input)
+                : java.util.Optional.empty();
 
         if (tool == null) {
             resultContent = "Error: no tool registered with name '" + toolUse.name() + "'";
             isError = true;
+        } else if (blockReason.isPresent()) {
+            // Interceptor blocked the call before execution. Feed the reason
+            // back to the model as an error tool_result so it can adapt
+            // (e.g. run the prerequisite tool and retry).
+            resultContent = blockReason.get();
+            isError = true;
+            log.info("Tool '{}' blocked by interceptor: {}", toolUse.name(), resultContent);
         } else {
             try {
-                //toolUse._input() returns the raw JsonValue exactly as sent by Claude;
-                JsonNode input = MAPPER.valueToTree(toolUse._input());
                 resultContent = tool.execute(input);
             } catch (Exception e) {
                 log.error("Tool '{}' threw an unexpected exception", toolUse.name(), e);
                 resultContent = "Error: tool execution failed: " + e.getMessage();
                 isError = true;
             }
+        }
+
+        if (interceptor != null) {
+            interceptor.afterToolCall(toolUse.name(), input, resultContent, isError);
         }
 
         ToolResultBlockParam toolResult = ToolResultBlockParam.builder()
