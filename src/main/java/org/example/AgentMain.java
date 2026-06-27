@@ -5,6 +5,7 @@ import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.anthropic.models.messages.ContentBlock;
 import com.anthropic.models.messages.Message;
 import com.anthropic.models.messages.Model;
+import org.example.agent.AgentRunner;
 import org.example.tools.CalculateTool;
 import org.example.tools.GetWeatherTool;
 import org.slf4j.Logger;
@@ -18,13 +19,13 @@ import org.slf4j.LoggerFactory;
  * Run with:
  * export ANTHROPIC_API_KEY=sk-ant-...
  * mvn package
- * java -jar target/agentic-loop-java-1.0.0.jar "What's the weather in Tokyo, and what's 23 * 17?"
+ * java -cp target/agentic_loops-1.0-SNAPSHOT.jar org.example.AgentMain "What's the weather in Tokyo, and what's 23 * 17?"
  */
-public final class AgentRunnerMain {
+public final class AgentMain {
 
-    private static final Logger log = LoggerFactory.getLogger(AgentRunnerMain.class);
+    private static final Logger log = LoggerFactory.getLogger(AgentMain.class);
 
-    private AgentRunnerMain() {
+    private AgentMain() {
     }
 
     static void main(String[] args) {
@@ -34,7 +35,7 @@ public final class AgentRunnerMain {
 
         AnthropicClient client = AnthropicOkHttpClient.fromEnv();
 
-        AgentLoopService runner = new AgentLoopService(
+        AgentRunner runner = new AgentRunner(
                 client,
                 Model.CLAUDE_HAIKU_4_5,
                 "You are a helpful assistant. Use the available tools whenever they " +

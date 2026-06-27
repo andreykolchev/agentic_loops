@@ -1,49 +1,48 @@
 package org.example.tools;
 
+import com.anthropic.core.JsonValue;
+import com.anthropic.models.messages.Tool;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import static org.example.model.StringConstants.*;
+
+import java.util.List;
+import java.util.Map;
 
 /**
  * Example tool that evaluates a basic arithmetic expression.
- *
- * Uses a small hand-rolled recursive-descent parser 
- * Demonstrates an "expected failure" path: invalid input doesn't throw out
- * of execute() — it returns a description of the problem so Claude can
- * retry or adjust, which is the same shape a production tool (DB lookup,
- * API call) should use.
  */
 public final class CalculateTool implements AgentTool {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    public static final String EXPRESSION = "expression";
 
-    @Override
-    public String name() {
-        return "calculate";
+    private static String formatResult(double value) {
+        if (value == Math.rint(value) && !Double.isInfinite(value)) {
+            return Long.toString((long) value);
+        }
+        return Double.toString(value);
     }
 
     @Override
-    public String description() {
-        return "Evaluate a basic arithmetic expression (+, -, *, /, parentheses) and return the numeric result.";
-    }
-
-    @Override
-    public JsonNode inputSchema() {
-        ObjectNode schema = MAPPER.createObjectNode();
-        schema.put("type", "object");
-
-        ObjectNode properties = schema.putObject("properties");
-        ObjectNode expression = properties.putObject("expression");
-        expression.put("type", "string");
-        expression.put("description", "Arithmetic expression, e.g. '(12 + 8) / 4'");
-
-        schema.putArray("required").add("expression");
-        return schema;
+    public Tool toolDefinition() {
+        return Tool.builder()
+                .name("calculate")
+                .description("Evaluate a basic arithmetic expression (+, -, *, /, parentheses) and return the numeric result.")
+                .inputSchema(Tool.InputSchema.builder()
+                        .putAdditionalProperty(TYPE, JsonValue.from(TYPE_OBJECT))
+                        .putAdditionalProperty(PROPERTIES, JsonValue.from(Map.of(
+                                EXPRESSION, Map.of(
+                                        TYPE, TYPE_STRING,
+                                        DESCRIPTION, "Arithmetic expression, e.g. '(12 + 8) / 4'"
+                                )
+                        )))
+                        .putAdditionalProperty(REQUIRED, JsonValue.from(List.of(EXPRESSION)))
+                        .build())
+                .build();
     }
 
     @Override
     public String execute(JsonNode input) {
-        String expr = input.path("expression").asText("");
+        String expr = input.path(EXPRESSION).asText("");
         if (expr.isBlank()) {
             // Expected failure: tell Claude what went wrong, don't throw.
             return "{\"error\": \"empty expression provided\"}";
@@ -58,13 +57,6 @@ public final class CalculateTool implements AgentTool {
             return String.format("{\"error\": \"could not evaluate expression: %s\"}",
                     e.getMessage() == null ? "invalid syntax" : e.getMessage().replace("\"", "'"));
         }
-    }
-
-    private static String formatResult(double value) {
-        if (value == Math.rint(value) && !Double.isInfinite(value)) {
-            return Long.toString((long) value);
-        }
-        return Double.toString(value);
     }
 
     /**

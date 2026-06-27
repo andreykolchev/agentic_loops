@@ -1,7 +1,6 @@
-package org.example;
+package org.example.agent;
 
 import com.anthropic.client.AnthropicClient;
-import com.anthropic.core.JsonValue;
 import com.anthropic.models.messages.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -13,37 +12,38 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.StreamSupport;
 
 /**
  * Drives the agentic loop lifecycle described in the task brief:
- *
- *   1. Send the current conversation + tool definitions to Claude.
- *   2. Inspect stop_reason on the response.
- *      - "tool_use"  -> execute every requested tool, append all results
- *                       as a single user message, and loop again.
- *      - "end_turn"  -> Claude has nothing further to do; return.
- *      - anything else (max_tokens, stop_sequence, refusal, pause_turn) ->
- *                       surfaced explicitly, never silently treated as done.
- *
+ * <p>
+ * 1. Send the current conversation + tool definitions to Claude.
+ * 2. Inspect stop_reason on the response.
+ * - "tool_use"  -> execute every requested tool, append all results
+ * as a single user message, and loop again.
+ * - "end_turn"  -> Claude has nothing further to do; return.
+ * - anything else (max_tokens, stop_sequence, refusal, pause_turn) ->
+ * surfaced explicitly, never silently treated as done.
+ * <p>
  * Deliberately AVOIDED anti-patterns (see class-level notes inline below):
- *   - No parsing of assistant text to detect "completion phrases".
- *   - No use of an iteration counter as the *primary* stop condition —
- *     it exists only as a safety net against runaway loops.
- *   - No check on "does content contain a TextBlock" to decide we're done;
- *     a turn can contain text AND a tool_use block simultaneously.
- *
+ * - No parsing of assistant text to detect "completion phrases".
+ * - No use of an iteration counter as the *primary* stop condition —
+ * it exists only as a safety net against runaway loops.
+ * - No check on "does content contain a TextBlock" to decide we're done;
+ * a turn can contain text AND a tool_use block simultaneously.
+ * <p>
  * Tool *selection* is entirely model-driven: this class never inspects
  * tool names to decide what to do next. It looks up whichever tool Claude
  * asked for in a registry and executes it. Adding a new capability means
  * registering a new AgentTool, not adding a branch here.
  */
-public final class AgentLoopService {
+public final class AgentRunner {
 
-    private static final Logger log = LoggerFactory.getLogger(AgentLoopService.class);
+    private static final Logger log = LoggerFactory.getLogger(AgentRunner.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    /** Safety net only. The loop's real stop condition is stop_reason == END_TURN. */
+    /**
+     * Safety net only. The loop's real stop condition is stop_reason == END_TURN.
+     */
     private static final int MAX_ITERATIONS_SAFETY_NET = 50;
 
     private final AnthropicClient client;
@@ -51,14 +51,14 @@ public final class AgentLoopService {
     private final String systemPrompt;
     private final Map<String, AgentTool> toolRegistry = new HashMap<>();
 
-    public AgentLoopService(AnthropicClient client, Model model, String systemPrompt) {
+    public AgentRunner(AnthropicClient client, Model model, String systemPrompt) {
         this.client = client;
         this.model = model;
         this.systemPrompt = systemPrompt;
     }
 
-    public AgentLoopService registerTool(AgentTool tool) {
-        toolRegistry.put(tool.name(), tool);
+    public AgentRunner registerTool(AgentTool tool) {
+        toolRegistry.put(tool.toolDefinition().name(), tool);
         return this;
     }
 
@@ -84,7 +84,7 @@ public final class AgentLoopService {
                 // failure case by the caller, not treated as a normal result.
                 throw new IllegalStateException(
                         "Agentic loop exceeded safety-net iteration cap (" +
-                        MAX_ITERATIONS_SAFETY_NET + ") without reaching end_turn");
+                                MAX_ITERATIONS_SAFETY_NET + ") without reaching end_turn");
             }
 
             Message response = sendRequest(conversation);
@@ -129,7 +129,7 @@ public final class AgentLoopService {
                 .messages(conversation);
 
         for (AgentTool tool : toolRegistry.values()) {
-            builder.addTool(toJsonSchemaTool(tool));
+            builder.addTool(tool.toolDefinition());
         }
         MessageCreateParams params = builder.build();
         if (log.isDebugEnabled()) {
@@ -138,33 +138,6 @@ public final class AgentLoopService {
         return client.messages().create(params);
     }
 
-    /**
-     * Converts our AgentTool's JsonNode schema into the SDK's Tool type.
-     * Tool.InputSchema.Properties is a freeform additionalProperty map keyed
-     * by field name -> JSON schema fragment (as JsonValue).
-     */
-    private Tool toJsonSchemaTool(AgentTool tool) {
-        JsonNode schema = tool.inputSchema();
-
-        var propsBuilder = Tool.InputSchema.Properties.builder();
-        schema.path("properties").properties().forEach(entry ->
-                propsBuilder.putAdditionalProperty(
-                        entry.getKey(),
-                        JsonValue.from(MAPPER.convertValue(entry.getValue(), Map.class))
-                )
-        );
-
-        return Tool.builder()
-                .name(tool.name())
-                .description(tool.description())
-                .inputSchema(Tool.InputSchema.builder()
-                        .properties(propsBuilder.build())
-                        .required(StreamSupport.stream(schema.path("required").spliterator(), false)
-                                .map(JsonNode::asText)
-                                .toList())
-                        .build())
-                .build();
-    }
 
     /**
      * Executes every tool_use block in the response. Multiple tool calls in

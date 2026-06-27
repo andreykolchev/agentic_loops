@@ -1,40 +1,34 @@
 package org.example.tools;
 
+import com.anthropic.core.JsonValue;
+import com.anthropic.models.messages.Tool;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import static org.example.model.StringConstants.*;
+
+import java.util.List;
+import java.util.Map;
 
 /**
  * Example tool returning (mock) weather for a location.
- * Stands in for a real API call — swap the body of execute() for an HTTP
- * client call to a real weather provider.
  */
 public final class GetWeatherTool implements AgentTool {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
-
     @Override
-    public String name() {
-        return "get_weather";
-    }
-
-    @Override
-    public String description() {
-        return "Get the current weather for a given city. Returns temperature in Celsius and a short condition summary.";
-    }
-
-    @Override
-    public JsonNode inputSchema() {
-        ObjectNode schema = MAPPER.createObjectNode();
-        schema.put("type", "object");
-
-        ObjectNode properties = schema.putObject("properties");
-        ObjectNode city = properties.putObject("city");
-        city.put("type", "string");
-        city.put("description", "City name, e.g. 'Wrocław' or 'Tokyo'");
-
-        schema.putArray("required").add("city");
-        return schema;
+    public Tool toolDefinition() {
+        return Tool.builder()
+                .name("get_weather")
+                .description("Get the current weather for a given city. Returns temperature in Celsius and a short condition summary.")
+                .inputSchema(Tool.InputSchema.builder()
+                        .putAdditionalProperty(TYPE, JsonValue.from(TYPE_OBJECT))
+                        .putAdditionalProperty(PROPERTIES, JsonValue.from(Map.of(
+                                "city", Map.of(
+                                        TYPE, TYPE_STRING,
+                                        DESCRIPTION, "City name, e.g. 'Wrocław' or 'Tokyo'"
+                                )
+                        )))
+                        .putAdditionalProperty(REQUIRED, JsonValue.from(List.of("city")))
+                        .build())
+                .build();
     }
 
     @Override
